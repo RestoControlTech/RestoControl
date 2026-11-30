@@ -17,6 +17,7 @@ export interface TabsProps {
   activeTab: string;
   onChange: (tabId: string) => void;
   variant?: 'orange' | 'dark' | 'pills';
+  wrap?: boolean;
   className?: string;
 }
 
@@ -25,11 +26,14 @@ export const Tabs: React.FC<TabsProps> = ({
   activeTab,
   onChange,
   variant = 'dark',
+  wrap = false,
   className = '',
 }) => {
   return (
     <div
-      className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 shrink-0 ${className}`}
+      className={`flex items-center gap-1.5 py-1 ${
+        wrap ? 'flex-wrap' : 'overflow-x-auto no-scrollbar shrink-0'
+      } ${className}`}
     >
       {tabs.map((tab) => {
         const isActive = activeTab === tab.id;

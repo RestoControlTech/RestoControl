@@ -10,6 +10,9 @@ import { ProductCard } from './ProductCard';
 
 export interface ProductGridProps {
   products: Product[];
+  cartQuantities?: Record<string, number>;
+  addingProductId?: string | null;
+  isInteractionLocked?: boolean;
   onAddToCart?: (product: Product) => void;
   onSelectProduct?: (product: Product) => void;
   onClearFilters?: () => void;
@@ -18,6 +21,9 @@ export interface ProductGridProps {
 
 export const ProductGrid: React.FC<ProductGridProps> = ({
   products,
+  cartQuantities,
+  addingProductId = null,
+  isInteractionLocked = false,
   onAddToCart,
   onSelectProduct,
   onClearFilters,
@@ -39,12 +45,15 @@ export const ProductGrid: React.FC<ProductGridProps> = ({
   return (
     <div
       id="pos-product-grid"
-      className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 ${className}`}
+      className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-4 ${className}`}
     >
       {products.map((product) => (
         <ProductCard
           key={product.id}
           product={product}
+          cartQuantity={cartQuantities?.[product.id] ?? 0}
+          isAdding={addingProductId === product.id}
+          isInteractionLocked={isInteractionLocked}
           onAddToCart={onAddToCart || onSelectProduct}
           onSelect={onSelectProduct || onAddToCart}
         />

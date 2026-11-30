@@ -8,7 +8,7 @@ import { createApiApp } from './src/server/api.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const EXPRESS_BACKEND_PREFIXES = ['/api/auth', '/api/sales'];
+const EXPRESS_BACKEND_PREFIXES = ['/api/auth', '/api/sales', '/api/pos'];
 
 function isExpressBackendRoute(url?: string): boolean {
   if (!url) return false;
@@ -59,6 +59,10 @@ export default defineConfig(() => {
           target: 'http://localhost:4000',
           changeOrigin: true,
         },
+        '/api/pos': {
+          target: 'http://localhost:4000',
+          changeOrigin: true,
+        },
       },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify - file watching is disabled to prevent flickering during agent edits.
@@ -75,6 +79,10 @@ export default defineConfig(() => {
           changeOrigin: true,
         },
         '/api/sales': {
+          target: 'http://localhost:4000',
+          changeOrigin: true,
+        },
+        '/api/pos': {
           target: 'http://localhost:4000',
           changeOrigin: true,
         },

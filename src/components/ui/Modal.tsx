@@ -54,7 +54,7 @@ export const Modal: React.FC<ModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 bg-stone-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in"
+      className="pos-modal-backdrop fixed inset-0 bg-stone-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -62,19 +62,19 @@ export const Modal: React.FC<ModalProps> = ({
       }}
     >
       <div
-        className={`bg-white rounded-2xl border border-stone-200/60 p-6 w-full ${maxWidthStyles[maxWidth]} shadow-2xl relative animate-scale-up`}
+        className={`pos-modal-dialog bg-white rounded-2xl border border-stone-200/60 w-full ${maxWidthStyles[maxWidth]} shadow-2xl relative animate-scale-up flex flex-col max-h-[90vh] overflow-hidden`}
       >
         {(title || showCloseButton) && (
-          <div className="flex items-start justify-between mb-4">
-            <div>
+          <div className="no-print flex items-start justify-between px-6 pt-5 pb-3.5 shrink-0 border-b border-slate-100/80">
+            <div className="min-w-0 pr-3">
               {title && <h3 className="font-extrabold text-slate-900 text-sm">{title}</h3>}
-              {subtitle && <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-0.5">{subtitle}</p>}
+              {subtitle && <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-0.5 truncate">{subtitle}</p>}
             </div>
             {showCloseButton && (
               <button
                 type="button"
                 onClick={onClose}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-50 transition-colors active:scale-90"
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-50 transition-colors active:scale-90 shrink-0"
                 aria-label="Close modal"
               >
                 <X className="w-4 h-4" />
@@ -82,7 +82,9 @@ export const Modal: React.FC<ModalProps> = ({
             )}
           </div>
         )}
-        {children}
+        <div className="pos-modal-body px-6 pb-6 pt-4 overflow-y-auto flex-1 min-h-0">
+          {children}
+        </div>
       </div>
     </div>
   );

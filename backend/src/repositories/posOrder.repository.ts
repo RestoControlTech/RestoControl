@@ -534,6 +534,8 @@ export class PosOrderRepository {
         { subtotal: 0, taxAmount: 0, serviceChargeAmount: 0, discountAmount: 0, totalAmount: 0 }
       );
 
+      const hasRemainingActiveOrders = sessionOrders.length > 0;
+
       const updatedSession = await tx.tableSession.update({
         where: { id: sessionId },
         data: {
@@ -542,24 +544,42 @@ export class PosOrderRepository {
           serviceChargeAmount: centsToDecimalString(agg.serviceChargeAmount),
           discountAmount: centsToDecimalString(agg.discountAmount),
           totalAmount: centsToDecimalString(agg.totalAmount),
+          ...(hasRemainingActiveOrders
+            ? {}
+            : {
+                status: 'COMPLETED',
+                closedAt: new Date(),
+              }),
         },
         select: { tableId: true },
       });
 
-      const currentTable = await tx.table.findUnique({
-        where: { id: updatedSession.tableId },
-        select: { status: true },
-      });
+      if (hasRemainingActiveOrders) {
+        const currentTable = await tx.table.findUnique({
+          where: { id: updatedSession.tableId },
+          select: { status: true },
+        });
 
-      await tx.table.update({
-        where: { id: updatedSession.tableId },
-        data: {
-          status: currentTable?.status === 'BUSY' ? 'BUSY' : 'OCCUPIED',
-          isActive: true,
-          totalAmount: centsToDecimalString(agg.totalAmount),
-          lastActivityAt: new Date(),
-        },
-      });
+        await tx.table.update({
+          where: { id: updatedSession.tableId },
+          data: {
+            status: currentTable?.status === 'BUSY' ? 'BUSY' : 'OCCUPIED',
+            isActive: true,
+            totalAmount: centsToDecimalString(agg.totalAmount),
+            lastActivityAt: new Date(),
+          },
+        });
+      } else {
+        await tx.table.update({
+          where: { id: updatedSession.tableId },
+          data: {
+            status: 'AVAILABLE',
+            isActive: false,
+            totalAmount: '0.00',
+            lastActivityAt: null,
+          },
+        });
+      }
     }
   }
 

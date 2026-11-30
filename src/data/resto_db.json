@@ -5,11 +5,11 @@
       "name": "Table 01",
       "section": "Main Dining",
       "seats": 4,
-      "status": "Available",
+      "status": "Busy",
       "qrCodeUrl": "restocontrol.menu/menu/t1",
-      "isActive": false,
-      "lastActivity": null,
-      "totalAmount": 0
+      "isActive": true,
+      "lastActivity": 1796040432913,
+      "totalAmount": 64
     },
     {
       "id": "t2",
@@ -89,7 +89,182 @@
       "totalAmount": 0
     }
   ],
-  "orders": [],
-  "transactions": [],
+  "orders": [
+    {
+      "id": "ord-1796040432892-9862",
+      "orderNumber": "#ORD-1004",
+      "table": "Table 01",
+      "tableId": "t1",
+      "source": "QR",
+      "customer": "QR Guest (Table 01)",
+      "orderType": "Dine In",
+      "items": [
+        {
+          "id": "main-33",
+          "name": "កង្កែបឆាម្ទេសជ្រក់",
+          "quantity": 8,
+          "unitPrice": 5,
+          "lineTotal": 40
+        }
+      ],
+      "total": 40,
+      "paymentStatus": "UNPAID",
+      "status": "NEW",
+      "dateTime": "Today, 07:07 PM",
+      "note": "Customer QR Order"
+    },
+    {
+      "id": "ord-1795769848664-8327",
+      "orderNumber": "#ORD-1003",
+      "table": "Table 01",
+      "tableId": "t1",
+      "source": "QR",
+      "customer": "QR Guest (Table 01)",
+      "orderType": "Dine In",
+      "items": [
+        {
+          "id": "main-32",
+          "name": "ខ្យងបារាំងអាំងអំបិលម្ទេស",
+          "quantity": 4,
+          "unitPrice": 6,
+          "lineTotal": 24
+        }
+      ],
+      "total": 24,
+      "paymentStatus": "UNPAID",
+      "status": "NEW",
+      "dateTime": "Today, 03:57 PM",
+      "note": "Customer QR Order"
+    },
+    {
+      "id": "ord-1795767732949-8686",
+      "orderNumber": "#ORD-1002",
+      "table": "Table 01",
+      "tableId": "t1",
+      "source": "QR",
+      "customer": "QR Guest (Table 01)",
+      "orderType": "Dine In",
+      "items": [
+        {
+          "id": "main-38",
+          "name": "ស្បាហ្គេទីឆា",
+          "quantity": 1,
+          "unitPrice": 5,
+          "lineTotal": 5
+        },
+        {
+          "id": "main-36",
+          "name": "ក្តាមអប់មីសួរ",
+          "quantity": 1,
+          "unitPrice": 6,
+          "lineTotal": 6
+        },
+        {
+          "id": "main-34",
+          "name": "សសៃកែងលីងម្ទេសគ្រៀម",
+          "quantity": 1,
+          "unitPrice": 4.5,
+          "lineTotal": 4.5
+        },
+        {
+          "id": "main-35",
+          "name": "ស្បាហ្គេទី",
+          "quantity": 1,
+          "unitPrice": 5,
+          "lineTotal": 5
+        }
+      ],
+      "total": 20.5,
+      "paymentStatus": "PAID",
+      "status": "READY",
+      "dateTime": "Today, 03:22 PM",
+      "note": "Customer QR Order"
+    },
+    {
+      "id": "ord-1795690988568-2085",
+      "orderNumber": "#ORD-1001",
+      "table": "Table 01",
+      "tableId": "t1",
+      "source": "QR",
+      "customer": "QR Guest (Table 01)",
+      "orderType": "Dine In",
+      "items": [
+        {
+          "id": "main-32",
+          "name": "ខ្យងបារាំងអាំងអំបិលម្ទេស",
+          "quantity": 1,
+          "unitPrice": 6,
+          "lineTotal": 6
+        }
+      ],
+      "total": 6,
+      "paymentStatus": "PAID",
+      "status": "READY",
+      "dateTime": "Today, 06:03 PM",
+      "note": "Customer QR Order"
+    }
+  ],
+  "transactions": [
+    {
+      "id": "tx-1795767780171",
+      "orderNumber": "#ORD-1002",
+      "dateTime": "Just Now",
+      "table": "Table 01",
+      "type": "Dine-in",
+      "amount": 20.5,
+      "status": "Receipt",
+      "paymentMethod": "Cash",
+      "cashReceived": 22,
+      "change": 1.5,
+      "amountPaid": 22,
+      "items": [
+        {
+          "name": "ស្បាហ្គេទីឆា",
+          "quantity": 1,
+          "unitPrice": 5,
+          "subtotal": 5
+        },
+        {
+          "name": "ក្តាមអប់មីសួរ",
+          "quantity": 1,
+          "unitPrice": 6,
+          "subtotal": 6
+        },
+        {
+          "name": "សសៃកែងលីងម្ទេសគ្រៀម",
+          "quantity": 1,
+          "unitPrice": 4.5,
+          "subtotal": 4.5
+        },
+        {
+          "name": "ស្បាហ្គេទី",
+          "quantity": 1,
+          "unitPrice": 5,
+          "subtotal": 5
+        }
+      ]
+    },
+    {
+      "id": "tx-1795691961713",
+      "orderNumber": "#ORD-1001",
+      "dateTime": "Just Now",
+      "table": "Table 01",
+      "type": "Dine-in",
+      "amount": 6,
+      "status": "Receipt",
+      "paymentMethod": "Cash",
+      "cashReceived": 15,
+      "change": 0.5,
+      "amountPaid": 15,
+      "items": [
+        {
+          "name": "ខ្យងបារាំងអាំងអំបិលម្ទេស",
+          "quantity": 1,
+          "unitPrice": 6,
+          "subtotal": 6
+        }
+      ]
+    }
+  ],
   "version": 1
 }

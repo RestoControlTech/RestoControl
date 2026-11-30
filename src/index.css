@@ -2,9 +2,44 @@
 
 /* Global Print Stylesheet for Thermal Receipts and Table QR Cards */
 @media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
   /* Hide all elements on the page by default */
   body * {
     visibility: hidden !important;
+  }
+
+  /* Neutralize layout & modal positioning, transforms, max-height, and scroll clipping when printing */
+  #dashboard-layout-root,
+  #dashboard-layout-root > div,
+  #tab-panel-container,
+  .pos-modal-backdrop,
+  .pos-modal-dialog,
+  .pos-modal-body {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+    animation: none !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    height: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
   }
 
   /* Make only the active printable element and its children visible */
@@ -38,9 +73,9 @@
     page-break-inside: avoid !important;
   }
 
-  /* 2. Printable Thermal Receipt styling (80mm standard POS width) */
+  /* 2. Printable Thermal Receipt styling (80mm standard POS width, multi-page safe) */
   #printable-receipt {
-    position: fixed !important;
+    position: absolute !important;
     left: 50% !important;
     top: 0 !important;
     transform: translateX(-50%) !important;
@@ -55,10 +90,12 @@
     line-height: 1.35 !important;
     box-shadow: none !important;
     border: none !important;
-    page-break-inside: avoid !important;
+    overflow: visible !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
   }
 
-  /* Hide interactive controls, buttons, sidebars, headers */
+  /* Hide interactive controls, buttons, sidebars, headers, modal chrome */
   .no-print,
   button,
   nav,

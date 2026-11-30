@@ -3,13 +3,25 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Utensils, X } from 'lucide-react';
-import { Product, CartItem, OrderStatus, OrderDraft, PaymentConfirmation, Order, Table, Category } from '../../types';
-import { TABLES_DATA } from '../../data/mockData';
-import { Tabs, SearchBar, Button } from '../../components/ui';
-import { ProductGrid, TicketPanel, PaymentModal } from '../../components/pos';
+import { AlertCircle, RefreshCw, Utensils } from 'lucide-react';
+import {
+  Category,
+  Order,
+  OrderDraft,
+  PaymentConfirmation,
+  Product,
+  Table,
+} from '../../types';
+import { Button, ErrorState, LoadingState, SearchBar, Tabs } from '../../components/ui';
+import { PaymentModal, ProductGrid, TicketPanel } from '../../components/pos';
+import { useAuth } from '../../hooks/useAuth';
+import { usePermission } from '../../hooks/usePermission';
+import { usePosCatalog } from '../../hooks/usePosCatalog';
+import { usePosCheckout } from '../../hooks/usePosCheckout';
+import { buildCartQuantityMap, resolveMutatingProductId } from '../../hooks/posOrderState';
+import { usePosOrder } from '../../hooks/usePosOrder';
 
 export interface POSProps {
   products?: Product[];
@@ -24,135 +36,107 @@ export interface POSProps {
 }
 
 export default function POS({
-  products = [],
-  categories = [],
-  tables = TABLES_DATA,
   searchQuery: externalSearch = '',
   orders = [],
   onSelectProduct,
-  onOrderChange,
   onPaymentComplete,
-  onOrderCreate,
 }: POSProps) {
   const [searchParams] = useSearchParams();
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [localSearch, setLocalSearch] = useState<string>('');
-  
-  // Single Source of Truth for POS Ticket Cart State
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const { user } = useAuth();
+  const { hasPermission } = usePermission();
+  const canCancelOrder = hasPermission('orders.cancel');
 
-  // Table Information State & Active Loaded Order Tracking
-  const [selectedTableId, setSelectedTableId] = useState<string>('t1');
-  const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
-  const [existingOrderNumber, setExistingOrderNumber] = useState<string | null>(null);
-  const [orderSource, setOrderSource] = useState<string>('POS');
-  const [orderPaymentStatus, setOrderPaymentStatus] = useState<string>('UNPAID');
-  const [orderNote, setOrderNote] = useState<string>('');
-  const [orderStatus, setOrderStatus] = useState<OrderStatus>('Draft');
+  const {
+    products,
+    categories,
+    tables,
+    isLoading: isCatalogLoading,
+    isRetrying: isCatalogRetrying,
+    error: catalogError,
+    retry: retryCatalog,
+    refreshTables,
+  } = usePosCatalog();
 
-  // Payment Modal State
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
-
-  // Helper to find an active unpaid order for a table
-  const findActiveOrderForTable = (tableId: string) => {
-    const tableObj = tables.find((t) => t.id === tableId);
-    return orders.find(
-      (o) =>
-        (o.tableId === tableId || (tableObj && o.table === tableObj.name)) &&
-        (o.paymentStatus === 'UNPAID' || o.paymentStatus === 'Unpaid' || o.paymentStatus === 'Pending') &&
-        o.status !== 'Cancelled'
-    );
-  };
-
-  // Helper to load an existing order into POS cart and ticket
-  const loadOrder = (order: Order) => {
-    const loadedItems: CartItem[] = order.items.map((item) => {
-      const prod = products.find((p) => p.name === item.name || p.id === item.id);
-      return {
-        id: item.id,
-        productId: prod?.id || item.id,
-        name: item.name,
-        price: item.unitPrice,
-        unitPrice: item.unitPrice,
-        quantity: item.quantity,
-        image: prod?.image || '',
-        lineTotal: item.lineTotal,
-      };
-    });
-    setCart(loadedItems);
-    setActiveOrderId(order.id);
-    setExistingOrderNumber(order.orderNumber);
-    setOrderSource(order.source || 'QR');
-    setOrderStatus(order.status);
-    setOrderPaymentStatus(order.paymentStatus);
-    setOrderNote(order.note || '');
-  };
-
-  const clearOrder = () => {
-    setCart([]);
-    setActiveOrderId(null);
-    setExistingOrderNumber(null);
-    setOrderSource('POS');
-    setOrderStatus('Draft');
-    setOrderPaymentStatus('UNPAID');
-    setOrderNote('');
-  };
-
-  // Handle table selection change
-  const handleTableChange = (newTableId: string) => {
-    setSelectedTableId(newTableId);
-    if (!newTableId) {
-      clearOrder();
-      return;
-    }
-    const activeOrder = findActiveOrderForTable(newTableId);
-    if (activeOrder) {
-      loadOrder(activeOrder);
-    } else {
-      clearOrder();
-    }
-  };
-
-  // Handle URL query parameters (e.g. /pos?orderId=ord-123 or /pos?table=Table%2001)
   const urlOrderId = searchParams.get('orderId');
   const urlTable = searchParams.get('table');
   const urlTableId = searchParams.get('tableId');
 
-  useEffect(() => {
-    if (urlOrderId) {
-      const targetOrder = orders.find(
-        (o) => o.id === urlOrderId || o.orderNumber === urlOrderId
-      );
-      if (targetOrder) {
-        const tableObj = tables.find(
-          (t) => t.id === targetOrder.tableId || t.name === targetOrder.table
-        );
-        if (tableObj) {
-          setSelectedTableId(tableObj.id);
-        }
-        loadOrder(targetOrder);
-        return;
-      }
-    }
-    
-    if (urlTableId || urlTable) {
-      const tableObj = tables.find(
-        (t) => t.id === urlTableId || t.name === urlTable
-      );
-      if (tableObj) {
-        setSelectedTableId(tableObj.id);
-        const activeOrder = findActiveOrderForTable(tableObj.id);
-        if (activeOrder) {
-          loadOrder(activeOrder);
-        } else {
-          clearOrder();
-        }
-        return;
-      }
-    }
-  }, [urlOrderId, urlTable, urlTableId, orders, tables]);
+  const {
+    orderType,
+    uiOrderType,
+    selectedTableId,
+    activeOrder,
+    cart,
+    orderNote,
+    orderStatus,
+    orderNumber: activeOrderNumber,
+    orderSource,
+    paymentStatus: orderPaymentStatus,
+    totals,
+    isLoadingOrder,
+    isSubmittingOrder,
+    isCancellingOrder,
+    isSavingNote,
+    mutatingItemKey,
+    orderError,
+    orderFeedback,
+    canRetryLastAction,
+    hasUnsavedNoteChanges,
+    stashedDraftCount,
+    sessionOrderCount,
+    sessionTotalAmount,
+    setOrderType,
+    selectTable,
+    setOrderNote,
+    addProduct,
+    increaseItem,
+    decreaseItem,
+    removeItem,
+    clearDraftCart,
+    submitOrder,
+    saveOrderNote,
+    cancelActiveOrder,
+    startNewOrder,
+    restoreStashedDraft,
+    dismissStashedDraft,
+    retryLastAction,
+    dismissOrderError,
+    dismissOrderFeedback,
+  } = usePosOrder({
+    products,
+    tables,
+    urlOrderId,
+    urlTableIdentifier: urlTableId || urlTable,
+    onTablesNeedRefresh: refreshTables,
+  });
 
-  // Compute next order number for new orders
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [localSearch, setLocalSearch] = useState<string>('');
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
+
+  const checkout = usePosCheckout({
+    onFinalized: async (_result, receipt) => {
+      await refreshTables();
+      startNewOrder();
+
+      // Emit strictly read-only confirmation callback (never invokes legacy payment endpoints)
+      onPaymentComplete?.({
+        orderNumber: receipt.orderNumber,
+        method: 'cash',
+        currency: 'USD',
+        amount: receipt.grossAmount,
+        currencyAmount: receipt.grossAmount,
+        cashReceived: receipt.cashReceived,
+        change: receipt.changeGiven,
+        tableName: receipt.tableName || undefined,
+        timestamp: receipt.paidAt,
+      });
+    },
+    onCheckoutCancelled: async () => {
+      await refreshTables();
+    },
+  });
+
   const nextOrderNumber = useMemo(() => {
     const highestNum = orders.reduce((max, o) => {
       const num = parseInt(o.orderNumber.replace(/[^0-9]/g, ''), 10);
@@ -161,33 +145,42 @@ export default function POS({
     return `#${highestNum + 1}`;
   }, [orders]);
 
-  // Derived OrderDraft object
   const orderDraft: OrderDraft = useMemo(() => {
-    const subtotal = cart.reduce((sum, item) => sum + item.lineTotal, 0);
-    const tax = 0;
-    const serviceCharge = 0;
-    const total = subtotal;
     const table = tables.find((t) => t.id === selectedTableId);
-    const finalOrderNum = existingOrderNumber || nextOrderNumber;
+    const finalOrderNum = activeOrderNumber || nextOrderNumber;
 
     return {
       orderNumber: finalOrderNum,
-      tableId: selectedTableId,
-      tableName: table?.name || `Table ${selectedTableId}`,
+      tableId: orderType === 'DINE_IN' ? selectedTableId : undefined,
+      tableName:
+        orderType === 'DINE_IN'
+          ? activeOrder?.session?.table?.name || table?.name || ''
+          : uiOrderType,
+      orderType: uiOrderType,
       note: orderNote,
       status: orderStatus,
       items: cart,
-      subtotal,
-      tax,
-      serviceCharge,
-      total,
+      subtotal: totals.subtotal,
+      tax: totals.tax,
+      serviceCharge: totals.serviceCharge,
+      total: totals.total,
     };
-  }, [cart, selectedTableId, orderNote, orderStatus, existingOrderNumber, nextOrderNumber, tables]);
+  }, [
+    activeOrder,
+    activeOrderNumber,
+    cart,
+    nextOrderNumber,
+    orderNote,
+    orderStatus,
+    orderType,
+    selectedTableId,
+    tables,
+    totals,
+    uiOrderType,
+  ]);
 
-  // Combine local search bar with global search query if provided
   const activeSearch = (localSearch || externalSearch).trim().toLowerCase();
 
-  // Category Tabs Configuration derived from Menu categories
   const categoryTabs = useMemo(() => {
     if (categories && categories.length > 0) {
       return [
@@ -199,9 +192,14 @@ export default function POS({
             label: c.label,
             count: products.filter((p) => {
               if (c.id === 'popular') {
-                return Boolean(p.popular || p.category?.toLowerCase() === 'popular' || p.badge?.toUpperCase() === 'POPULAR');
+                return Boolean(
+                  p.popular ||
+                    p.category?.toLowerCase() === 'popular' ||
+                    p.badge?.toUpperCase() === 'POPULAR'
+                );
               }
               return (
+                (p.categoryId && p.categoryId === c.id) ||
                 p.category?.toLowerCase() === c.id.toLowerCase() ||
                 p.category?.toLowerCase() === c.label.toLowerCase()
               );
@@ -220,23 +218,25 @@ export default function POS({
     ];
   }, [categories, products]);
 
-  // Derived Filtered Products
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
-      // 1. Category Filter Matching
       let matchesCategory = true;
       if (selectedCategory === 'all') {
         matchesCategory = true;
       } else if (selectedCategory === 'popular') {
-        matchesCategory = Boolean(product.popular || product.category?.toLowerCase() === 'popular' || product.badge?.toUpperCase() === 'POPULAR');
+        matchesCategory = Boolean(
+          product.popular ||
+            product.category?.toLowerCase() === 'popular' ||
+            product.badge?.toUpperCase() === 'POPULAR'
+        );
       } else {
         const catObj = categories.find((c) => c.id === selectedCategory);
         matchesCategory =
+          (Boolean(product.categoryId) && product.categoryId === selectedCategory) ||
           product.category?.toLowerCase() === selectedCategory.toLowerCase() ||
           Boolean(catObj && product.category?.toLowerCase() === catObj.label.toLowerCase());
       }
 
-      // 2. Search Filter Matching (Name, Category, Description, Japanese Name)
       if (!activeSearch) {
         return matchesCategory;
       }
@@ -247,95 +247,41 @@ export default function POS({
         (product.description && product.description.toLowerCase().includes(activeSearch)) ||
         Boolean(product.jpName && product.jpName.toLowerCase().includes(activeSearch));
 
-      // 3. Combined Filter: Both must match
       return matchesCategory && matchesSearch;
     });
   }, [products, selectedCategory, activeSearch, categories]);
 
-  // Cart Management Handlers
+  const cartQuantities = useMemo(() => buildCartQuantityMap(cart), [cart]);
+  const isOrderMutating =
+    Boolean(mutatingItemKey) || isSubmittingOrder || isCancellingOrder || isLoadingOrder;
+  const addingProductId = useMemo(
+    () => resolveMutatingProductId(mutatingItemKey, cart),
+    [mutatingItemKey, cart]
+  );
+
   const handleAddToCart = (product: Product) => {
-    if (product.available === false || product.inStock === false || product.stock === 0) {
+    if (
+      product.available === false ||
+      product.inStock === false ||
+      product.stock === 0 ||
+      isOrderMutating
+    ) {
       return;
     }
-
-    setCart((prevCart) => {
-      const existingIndex = prevCart.findIndex((item) => item.productId === product.id);
-
-      if (existingIndex > -1) {
-        // Increment quantity of existing cart item
-        return prevCart.map((item, index) => {
-          if (index === existingIndex) {
-            const nextQuantity = item.quantity + 1;
-            return {
-              ...item,
-              quantity: nextQuantity,
-              lineTotal: item.price * nextQuantity,
-            };
-          }
-          return item;
-        });
-      }
-
-      // Add new cart item with quantity = 1
-      const newItem: CartItem = {
-        id: product.id,
-        productId: product.id,
-        name: product.name,
-        price: product.price,
-        unitPrice: product.price,
-        quantity: 1,
-        image: product.image,
-        lineTotal: product.price,
-      };
-
-      return [...prevCart, newItem];
-    });
-
+    void addProduct(product);
     onSelectProduct?.(product);
   };
 
-  const handleIncreaseQuantity = (productId: string) => {
-    setCart((prevCart) =>
-      prevCart.map((item) => {
-        if (item.productId === productId) {
-          const nextQuantity = item.quantity + 1;
-          return {
-            ...item,
-            quantity: nextQuantity,
-            lineTotal: item.price * nextQuantity,
-          };
-        }
-        return item;
-      })
-    );
-  };
-
-  const handleDecreaseQuantity = (productId: string) => {
-    setCart((prevCart) =>
-      prevCart.map((item) => {
-        if (item.productId === productId) {
-          // If quantity reaches 1, keep quantity at 1
-          if (item.quantity <= 1) {
-            return item;
-          }
-          const nextQuantity = item.quantity - 1;
-          return {
-            ...item,
-            quantity: nextQuantity,
-            lineTotal: item.price * nextQuantity,
-          };
-        }
-        return item;
-      })
-    );
-  };
-
-  const handleRemoveItem = (productId: string) => {
-    setCart((prevCart) => prevCart.filter((item) => item.productId !== productId));
-  };
-
-  const handleClearCart = () => {
-    setCart([]);
+  const handleOpenCheckout = () => {
+    if (checkout.phase === 'finalization_error' && checkout.transaction && checkout.paymentResult) {
+      setIsPaymentModalOpen(true);
+      return;
+    }
+    if (!activeOrder) {
+      return;
+    }
+    setIsPaymentModalOpen(true);
+    void checkout.startCheckout(activeOrder);
   };
 
   const handleClearSearch = () => {
@@ -347,12 +293,57 @@ export default function POS({
     setSelectedCategory('all');
   };
 
+  const hasPendingFinalization =
+    checkout.phase === 'finalization_error' &&
+    Boolean(checkout.transaction) &&
+    Boolean(checkout.paymentResult);
+
   return (
-    <div id="pos-screen-root" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div
+      id="pos-screen-root"
+      className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_350px] xl:grid-cols-[minmax(0,1fr)_390px] gap-5 xl:gap-6 items-start"
+    >
       {/* Left / Main Product Selection Section */}
-      <div className="lg:col-span-8 space-y-6">
+      <div className="min-w-0 space-y-5">
+        {/* Pending Finalization Recovery Alert (if modal closed during finalization error) */}
+        {hasPendingFinalization && !isPaymentModalOpen && (
+          <div
+            role="alert"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 shadow-xs"
+          >
+            <div className="flex items-start gap-2.5 text-xs font-bold">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-black">
+                  USD Cash Payment Recorded ({checkout.transaction?.transactionNumber}) — Finalization Pending
+                </p>
+                <p className="text-[11px] font-medium text-amber-800 mt-0.5">
+                  Payment succeeded in PostgreSQL. Retry finalization to close the order and release the table without re-charging.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="secondary"
+                size="xs"
+                onClick={() => setIsPaymentModalOpen(true)}
+              >
+                Open Details
+              </Button>
+              <Button
+                variant="primary"
+                size="xs"
+                onClick={() => void checkout.retryFinalization()}
+                icon={<RefreshCw className="w-3 h-3" />}
+              >
+                Retry Finalization
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Header & Overview */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-xl font-black text-slate-900 tracking-tight">
@@ -364,8 +355,7 @@ export default function POS({
             </p>
           </div>
 
-          {/* Total Products Counter Pill */}
-          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-100 shadow-xs text-xs font-bold text-slate-600">
+          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-100 shadow-xs text-xs font-bold text-slate-600 shrink-0">
             <Utensils className="w-3.5 h-3.5 text-orange-500" />
             <span>
               Showing <strong className="text-slate-900">{filteredProducts.length}</strong> of{' '}
@@ -374,41 +364,26 @@ export default function POS({
           </div>
         </div>
 
-        {/* Controls Row: Category Tabs & Search Bar */}
-        <div className="flex flex-col xl:flex-row gap-3 items-start xl:items-center justify-between border-b border-slate-100 pb-3">
-          {/* Horizontal Category Tabs */}
+        {/* Controls Section: Search Bar & Unclipped Wrapping Category Tabs */}
+        <div className="space-y-3 border-b border-slate-100 pb-3">
+          <div className="w-full sm:max-w-sm">
+            <SearchBar
+              value={localSearch}
+              onChange={setLocalSearch}
+              placeholder="Search by name, category, or ingredients..."
+              size="sm"
+              className="bg-white"
+            />
+          </div>
+
           <Tabs
             tabs={categoryTabs}
             activeTab={selectedCategory}
             onChange={setSelectedCategory}
             variant="orange"
-            className="w-full xl:w-auto"
+            wrap
+            className="w-full"
           />
-
-          {/* Real-Time Search Bar with Clear Button */}
-          <div className="w-full xl:w-72 flex items-center gap-2">
-            <div className="flex-1">
-              <SearchBar
-                value={localSearch}
-                onChange={setLocalSearch}
-                placeholder="Search by name, category, or ingredients..."
-                size="sm"
-                className="bg-white"
-              />
-            </div>
-
-            {localSearch && (
-              <Button
-                variant="secondary"
-                size="xs"
-                onClick={handleClearSearch}
-                icon={<X className="w-3.5 h-3.5" />}
-                title="Clear search"
-              >
-                Clear
-              </Button>
-            )}
-          </div>
         </div>
 
         {/* Active Filter Tags Indicator */}
@@ -451,83 +426,92 @@ export default function POS({
           </div>
         )}
 
-        {/* Responsive Product Grid / Empty State */}
-        <ProductGrid
-          products={filteredProducts}
-          onAddToCart={handleAddToCart}
-          onSelectProduct={handleAddToCart}
-          onClearFilters={handleResetAllFilters}
-        />
+        {/* Responsive Product Grid / Loading / Error State */}
+        {isCatalogLoading && products.length === 0 ? (
+          <LoadingState type="grid" count={6} />
+        ) : catalogError && products.length === 0 ? (
+          <div className="bg-white border border-slate-100 rounded-3xl p-8 my-4 shadow-xs">
+            <ErrorState
+              title="Unable to load POS catalog"
+              message={catalogError}
+              onRetry={retryCatalog}
+              isRetrying={isCatalogRetrying}
+            />
+          </div>
+        ) : (
+          <ProductGrid
+            products={filteredProducts}
+            cartQuantities={cartQuantities}
+            addingProductId={addingProductId}
+            isInteractionLocked={isOrderMutating}
+            onAddToCart={handleAddToCart}
+            onSelectProduct={handleAddToCart}
+            onClearFilters={handleClearSearch}
+          />
+        )}
       </div>
 
       {/* Right / Sticky Ticket Panel Section */}
-      <div className="lg:col-span-4 sticky top-24">
+      <div className="w-full lg:sticky lg:top-20">
         <TicketPanel
           cart={cart}
           tables={tables}
+          orderType={orderType}
           selectedTableId={selectedTableId}
           orderNote={orderNote}
           orderStatus={orderStatus}
-          orderNumber={existingOrderNumber || undefined}
+          orderNumber={activeOrderNumber || undefined}
           orderSource={orderSource}
-          isExistingOrder={Boolean(activeOrderId)}
+          isExistingOrder={Boolean(activeOrder)}
           paymentStatus={orderPaymentStatus}
-          onTableChange={handleTableChange}
+          subtotalOverride={totals.subtotal}
+          taxAmount={totals.tax}
+          serviceChargeAmount={totals.serviceCharge}
+          discountAmount={totals.discount}
+          totalAmount={totals.total}
+          isLoadingOrder={isLoadingOrder}
+          isSubmittingOrder={isSubmittingOrder}
+          isCancellingOrder={isCancellingOrder}
+          isSavingNote={isSavingNote}
+          mutatingItemKey={mutatingItemKey}
+          orderError={orderError}
+          orderFeedback={orderFeedback}
+          canRetryOrderAction={canRetryLastAction}
+          hasUnsavedNoteChanges={hasUnsavedNoteChanges}
+          canCancelOrder={canCancelOrder}
+          stashedDraftCount={stashedDraftCount}
+          sessionOrderCount={sessionOrderCount}
+          sessionTotalAmount={sessionTotalAmount}
+          hasPendingFinalization={hasPendingFinalization}
+          pendingTransactionNumber={checkout.transaction?.transactionNumber}
+          onOrderTypeChange={setOrderType}
+          onTableChange={selectTable}
           onOrderNoteChange={setOrderNote}
-          onIncreaseQuantity={handleIncreaseQuantity}
-          onDecreaseQuantity={handleDecreaseQuantity}
-          onRemoveItem={handleRemoveItem}
-          onClearCart={handleClearCart}
-          onProceedOrder={() => setIsPaymentModalOpen(true)}
+          onSaveOrderNote={() => void saveOrderNote()}
+          onIncreaseQuantity={(id) => void increaseItem(id)}
+          onDecreaseQuantity={(id) => void decreaseItem(id)}
+          onRemoveItem={(id) => void removeItem(id)}
+          onClearCart={clearDraftCart}
+          onSubmitOrder={() => void submitOrder()}
+          onCancelOrder={() => void cancelActiveOrder()}
+          onStartNewOrder={startNewOrder}
+          onRestoreStashedDraft={restoreStashedDraft}
+          onDismissStashedDraft={dismissStashedDraft}
+          onRetryOrderAction={() => void retryLastAction()}
+          onDismissOrderError={dismissOrderError}
+          onDismissOrderFeedback={dismissOrderFeedback}
+          onResumeFinalization={() => setIsPaymentModalOpen(true)}
+          onProceedOrder={handleOpenCheckout}
         />
       </div>
 
-      {/* POS Payment Modal Dialog */}
+      {/* PostgreSQL Checkout & USD Cash Payment Modal */}
       <PaymentModal
         isOpen={isPaymentModalOpen}
         onClose={() => setIsPaymentModalOpen(false)}
         orderDraft={orderDraft}
-        onPaymentSuccess={(confirmation) => {
-          const finalOrderNum =
-            existingOrderNumber ||
-            (confirmation.orderNumber && !confirmation.orderNumber.startsWith('#TEMP')
-              ? confirmation.orderNumber
-              : nextOrderNumber);
-
-          // Align confirmation order reference
-          confirmation.orderNumber = finalOrderNum;
-
-          const now = new Date();
-          const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-          const newOrder: Order = {
-            id: activeOrderId || `ord-${Date.now()}`,
-            orderNumber: finalOrderNum,
-            table: orderDraft.tableName || 'Table 01',
-            tableId: selectedTableId,
-            source: orderSource || 'POS',
-            customer: orderDraft.customerName || orderDraft.tableName || 'Walk-in Customer',
-            orderType: orderDraft.orderType || 'Dine In',
-            items: orderDraft.items.map((item) => ({
-              id: item.id || item.productId,
-              name: item.name,
-              quantity: item.quantity,
-              unitPrice: item.unitPrice || item.price,
-              lineTotal: item.lineTotal,
-            })),
-            total: orderDraft.total,
-            paymentStatus: 'PAID',
-            status: orderStatus === 'Draft' ? 'READY' : orderStatus,
-            dateTime: `Today, ${timeStr}`,
-            note: orderDraft.note || undefined,
-          };
-
-          onOrderCreate?.(newOrder, confirmation);
-          onPaymentComplete?.(confirmation);
-        }}
-        onResetOrder={() => {
-          clearOrder();
-        }}
+        checkout={checkout}
+        restaurantName={user?.restaurant?.name}
       />
     </div>
   );

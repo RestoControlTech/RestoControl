@@ -1098,8 +1098,79 @@ async function runPosOrderTests() {
     assert.strictEqual(finalOrderRes.body.data.order.total, '18.69');
     console.log('✓ 10. Concurrent DINE_IN session creation and item mutations serialized cleanly.');
 
+    // ------------------------------------------------------------------
+    // 11. BUG-02: DINE_IN order cancellation & TableSession/Table release
+    // ------------------------------------------------------------------
+    console.log('11. Testing DINE_IN cancellation table/session release (BUG-02) ...');
+    const sharedSessionId = concurrentA.body.data.order.sessionId as string;
+    const secondOrderId = concurrentB.body.data.order.id as string;
+
+    // 11a. Cancel one of two active orders -> session stays ACTIVE, table stays OCCUPIED
+    const cancelFirstRes = await request(app)
+      .post(`/api/pos/orders/${secondOrderId}/cancel`)
+      .set('Authorization', `Bearer ${tokenAlphaManager}`)
+      .send({ reason: 'Customer changed mind on second order' });
+    assert.strictEqual(cancelFirstRes.status, 200);
+    assert.strictEqual(cancelFirstRes.body.data.order.status, 'CANCELLED');
+
+    const sessionAfterPartialCancel = await prisma.tableSession.findUniqueOrThrow({
+      where: { id: sharedSessionId },
+    });
+    assert.strictEqual(sessionAfterPartialCancel.status, 'ACTIVE');
+    assert.strictEqual(sessionAfterPartialCancel.closedAt, null);
+    assert.strictEqual(sessionAfterPartialCancel.totalAmount.toFixed(2), '18.69');
+
+    const tableAfterPartialCancel = await prisma.table.findUniqueOrThrow({
+      where: { id: tableAConcurrent.id },
+    });
+    assert.strictEqual(tableAfterPartialCancel.status, 'OCCUPIED');
+    assert.strictEqual(tableAfterPartialCancel.isActive, true);
+    assert.strictEqual(tableAfterPartialCancel.totalAmount.toFixed(2), '18.69');
+
+    const remainingOrderAfterPartialCancel = await prisma.order.findUniqueOrThrow({
+      where: { id: targetOrderId },
+    });
+    assert.strictEqual(remainingOrderAfterPartialCancel.status, 'PENDING');
+
+    // 11b. Cancel the last remaining active order -> session COMPLETED + closedAt, table AVAILABLE + isActive=false
+    const cancelLastRes = await request(app)
+      .post(`/api/pos/orders/${targetOrderId}/cancel`)
+      .set('Authorization', `Bearer ${tokenAlphaManager}`)
+      .send({ reason: 'Table cancelled entire order' });
+    assert.strictEqual(cancelLastRes.status, 200);
+    assert.strictEqual(cancelLastRes.body.data.order.status, 'CANCELLED');
+
+    const sessionAfterFullCancel = await prisma.tableSession.findUniqueOrThrow({
+      where: { id: sharedSessionId },
+    });
+    assert.strictEqual(sessionAfterFullCancel.status, 'COMPLETED');
+    assert.ok(sessionAfterFullCancel.closedAt !== null, 'closedAt must be set when last order is cancelled');
+    assert.strictEqual(sessionAfterFullCancel.totalAmount.toFixed(2), '0.00');
+
+    const tableAfterFullCancel = await prisma.table.findUniqueOrThrow({
+      where: { id: tableAConcurrent.id },
+    });
+    assert.strictEqual(tableAfterFullCancel.status, 'AVAILABLE');
+    assert.strictEqual(tableAfterFullCancel.isActive, false);
+    assert.strictEqual(tableAfterFullCancel.totalAmount.toFixed(2), '0.00');
+    assert.strictEqual(tableAfterFullCancel.lastActivityAt, null);
+
+    const remainingActiveSessions = await prisma.tableSession.count({
+      where: { restaurantId: restaurantAlpha.id, tableId: tableAConcurrent.id, status: 'ACTIVE' },
+    });
+    assert.strictEqual(remainingActiveSessions, 0);
+
+    // 11c. Repeated cancellation on already-cancelled order -> rejected (409)
+    const repeatCancelRes = await request(app)
+      .post(`/api/pos/orders/${targetOrderId}/cancel`)
+      .set('Authorization', `Bearer ${tokenAlphaManager}`)
+      .send({ reason: 'Duplicate cancel' });
+    assert.strictEqual(repeatCancelRes.status, 409);
+
+    console.log('✓ 11. DINE_IN cancellation table/session release verified.');
+
     console.log('\n====================================================================');
-    console.log('✔ ALL 10 STEP 4 POS ORDER API TEST GROUPS PASSED!');
+    console.log('✔ ALL 11 STEP 4 POS ORDER API TEST GROUPS PASSED!');
     console.log('====================================================================');
   } finally {
     console.log('\n[CLEANUP] Removing isolated POS order test fixtures...');

@@ -59,6 +59,7 @@ export interface Product {
   id: string;
   name: string;
   jpName?: string;
+  categoryId?: string;
   category: ProductCategory | string;
   price: number;
   image: string;
@@ -91,6 +92,7 @@ export type TableStatus = 'Available' | 'Occupied' | 'Busy' | 'Reserved';
 
 export interface Table {
   id: string;
+  legacyId?: string | null;
   name: string;
   section: string;
   seats: number;
