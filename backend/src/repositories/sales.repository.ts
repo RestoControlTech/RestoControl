@@ -145,6 +145,8 @@ export class SalesRepository {
       } else if (PAYMENT_STATUS_SET.has(query.status)) {
         where.paymentStatus = query.status as PaymentStatus;
       }
+    } else {
+      where.status = 'COMPLETED';
     }
 
     if (query.startDate || query.endDate) {

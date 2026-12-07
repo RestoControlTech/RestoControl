@@ -211,6 +211,7 @@ export const AppRoutes: React.FC<AppRoutesProps> = ({
                 products={posProducts}
                 categories={categories}
                 searchQuery={searchQuery}
+                onClearExternalSearch={() => setSearchQuery('')}
                 tables={tables}
                 orders={orders}
                 onOrderCreate={onOrderCreate}

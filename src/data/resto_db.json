@@ -8,8 +8,8 @@
       "status": "Busy",
       "qrCodeUrl": "restocontrol.menu/menu/t1",
       "isActive": true,
-      "lastActivity": 1796040432913,
-      "totalAmount": 64
+      "lastActivity": 1796278719915,
+      "totalAmount": 91.5
     },
     {
       "id": "t2",
@@ -90,6 +90,73 @@
     }
   ],
   "orders": [
+    {
+      "id": "ord-1796278491322-7832",
+      "orderNumber": "#ORD-1006",
+      "table": "Table 01",
+      "tableId": "t1",
+      "source": "QR",
+      "customer": "QR Guest (Table 01)",
+      "orderType": "Dine In",
+      "items": [
+        {
+          "id": "main-40",
+          "name": "ស៊ុបត្រីម្ទេស",
+          "quantity": 1,
+          "unitPrice": 5.5,
+          "lineTotal": 5.5
+        },
+        {
+          "id": "main-39",
+          "name": "មឹកឆាពងទាប្រៃ",
+          "quantity": 1,
+          "unitPrice": 6,
+          "lineTotal": 6
+        }
+      ],
+      "total": 11.5,
+      "paymentStatus": "UNPAID",
+      "status": "NEW",
+      "dateTime": "Today, 01:14 PM",
+      "note": "Customer QR Order"
+    },
+    {
+      "id": "ord-1796128956836-4719",
+      "orderNumber": "#ORD-1005",
+      "table": "Table 01",
+      "tableId": "t1",
+      "source": "QR",
+      "customer": "QR Guest (Table 01)",
+      "orderType": "Dine In",
+      "items": [
+        {
+          "id": "main-32",
+          "name": "ខ្យងបារាំងអាំងអំបិលម្ទេស",
+          "quantity": 1,
+          "unitPrice": 6,
+          "lineTotal": 6
+        },
+        {
+          "id": "main-33",
+          "name": "កង្កែបឆាម្ទេសជ្រក់",
+          "quantity": 1,
+          "unitPrice": 5,
+          "lineTotal": 5
+        },
+        {
+          "id": "main-35",
+          "name": "ស្បាហ្គេទី",
+          "quantity": 1,
+          "unitPrice": 5,
+          "lineTotal": 5
+        }
+      ],
+      "total": 16,
+      "paymentStatus": "UNPAID",
+      "status": "NEW",
+      "dateTime": "Today, 07:42 PM",
+      "note": "Customer QR Order"
+    },
     {
       "id": "ord-1796040432892-9862",
       "orderNumber": "#ORD-1004",

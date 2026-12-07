@@ -33,12 +33,6 @@ import {
 import { formatPrice } from '../../utils/format';
 import { Button, Card, Badge, LoadingState } from '../ui';
 
-const ORDER_TYPE_OPTIONS: Array<{ value: BackendPosOrderType; label: string }> = [
-  { value: 'DINE_IN', label: 'Dine In' },
-  { value: 'TAKEAWAY', label: 'Takeaway' },
-  { value: 'DELIVERY', label: 'Delivery' },
-];
-
 export interface TicketPanelProps {
   cart: CartItem[];
   tables?: Table[];
@@ -70,7 +64,6 @@ export interface TicketPanelProps {
   sessionTotalAmount?: number | null;
   hasPendingFinalization?: boolean;
   pendingTransactionNumber?: string;
-  onOrderTypeChange?: (orderType: BackendPosOrderType) => void;
   onTableChange?: (tableId: string) => void;
   onOrderNoteChange?: (note: string) => void;
   onSaveOrderNote?: () => void;
@@ -122,7 +115,6 @@ export const TicketPanel: React.FC<TicketPanelProps> = ({
   sessionTotalAmount = null,
   hasPendingFinalization = false,
   pendingTransactionNumber,
-  onOrderTypeChange,
   onTableChange,
   onOrderNoteChange,
   onSaveOrderNote,
@@ -151,8 +143,7 @@ export const TicketPanel: React.FC<TicketPanelProps> = ({
   const grandTotal =
     totalAmount ?? Math.max(0, subtotal + taxAmount + serviceChargeAmount - discountAmount);
 
-  const requiresTable = orderType === 'DINE_IN';
-  const isTableValid = !requiresTable || Boolean(selectedTableId && selectedTableId.trim().length > 0);
+  const isTableValid = Boolean(selectedTableId && selectedTableId.trim().length > 0);
   const isBusy = isLoadingOrder || isSubmittingOrder || isCancellingOrder || Boolean(mutatingItemKey);
   const canSubmit = cart.length > 0 && isTableValid && !isBusy && !hasPendingFinalization;
 
@@ -229,54 +220,22 @@ export const TicketPanel: React.FC<TicketPanelProps> = ({
         ) : null}
       </div>
 
-      {/* Order Metadata Section: Order Type, Table Selection & Note */}
+      {/* Order Metadata Section: Walk-In Dine-In Table Selection & Note */}
       <div className="p-3.5 bg-slate-50/40 border-b border-slate-100 space-y-3 shrink-0">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1">
-            Order Information
+            Dine-In Order
           </span>
-          {requiresTable && activeTable ? (
+          {activeTable ? (
             <span className="bg-orange-50 text-orange-700 text-[10px] font-black px-2 py-0.5 rounded-md border border-orange-200/60">
               {activeTable.name}
             </span>
-          ) : !requiresTable ? (
-            <span className="bg-slate-100 text-slate-700 text-[10px] font-black px-2 py-0.5 rounded-md border border-slate-200">
-              {orderType === 'TAKEAWAY' ? 'Takeaway' : 'Delivery'}
+          ) : (
+            <span className="bg-slate-100 text-slate-600 text-[10px] font-black px-2 py-0.5 rounded-md border border-slate-200">
+              Walk-In
             </span>
-          ) : null}
+          )}
         </div>
-
-        {/* Order Type Selector */}
-        {onOrderTypeChange && (
-          <div>
-            <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">
-              Order Type
-            </span>
-            <div className="grid grid-cols-3 gap-1 bg-slate-100/80 p-1 rounded-xl border border-slate-200/70">
-              {ORDER_TYPE_OPTIONS.map((option) => {
-                const isSelected = orderType === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    disabled={isExistingOrder || isBusy || hasPendingFinalization}
-                    onClick={() => {
-                      setConfirmingCancel(false);
-                      onOrderTypeChange(option.value);
-                    }}
-                    className={`py-1.5 px-2 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer disabled:cursor-not-allowed ${
-                      isSelected
-                        ? 'bg-white text-orange-600 shadow-2xs border border-orange-200/70'
-                        : 'text-slate-500 hover:text-slate-800'
-                    } ${isExistingOrder && !isSelected ? 'opacity-50' : ''}`}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
 
         {/* Existing Order Info Banner */}
         {isExistingOrder && (
@@ -308,40 +267,38 @@ export const TicketPanel: React.FC<TicketPanelProps> = ({
           </div>
         )}
 
-        {/* Table Number Selection Field (Dine In only) */}
-        {requiresTable && (
-          <div>
-            <label
-              htmlFor="pos-table-select"
-              className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1"
+        {/* Table Number Selection Field (Dine-In) */}
+        <div>
+          <label
+            htmlFor="pos-table-select"
+            className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1"
+          >
+            Table Number <span className="text-orange-500">*</span>
+          </label>
+          <div className="relative">
+            <select
+              id="pos-table-select"
+              value={selectedTableId}
+              disabled={isBusy || hasPendingFinalization}
+              onChange={(e) => {
+                setConfirmingCancel(false);
+                onTableChange?.(e.target.value);
+              }}
+              className={`w-full bg-white border rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 transition-colors cursor-pointer disabled:opacity-60 ${
+                !selectedTableId
+                  ? 'border-red-300 focus:ring-red-400 bg-red-50/20'
+                  : 'border-slate-200 hover:border-slate-300'
+              }`}
             >
-              Table Number <span className="text-orange-500">*</span>
-            </label>
-            <div className="relative">
-              <select
-                id="pos-table-select"
-                value={selectedTableId}
-                disabled={isBusy || hasPendingFinalization}
-                onChange={(e) => {
-                  setConfirmingCancel(false);
-                  onTableChange?.(e.target.value);
-                }}
-                className={`w-full bg-white border rounded-xl px-2.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 transition-colors cursor-pointer disabled:opacity-60 ${
-                  !selectedTableId
-                    ? 'border-red-300 focus:ring-red-400 bg-red-50/20'
-                    : 'border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <option value="">Select a Table Number</option>
-                {tables.map((table) => (
-                  <option key={table.id} value={table.id}>
-                    {formatPosTableOptionLabel(table)}
-                  </option>
-                ))}
-              </select>
-            </div>
+              <option value="">Select a Table Number</option>
+              {tables.map((table) => (
+                <option key={table.id} value={table.id}>
+                  {formatPosTableOptionLabel(table)}
+                </option>
+              ))}
+            </select>
           </div>
-        )}
+        </div>
 
         {/* Order Note Input */}
         <div>
@@ -368,7 +325,7 @@ export const TicketPanel: React.FC<TicketPanelProps> = ({
               id="pos-order-note"
               type="text"
               value={orderNote}
-              disabled={isOrderCancelledOrPaid || hasPendingFinalization}
+              disabled={isOrderCancelledOrPaid || hasPendingFinalization || isSavingNote}
               onChange={(e) => onOrderNoteChange?.(e.target.value)}
               placeholder="e.g. Extra spicy, no onions, allergies..."
               className="w-full bg-white border border-slate-200 hover:border-slate-300 rounded-xl pl-7 pr-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-orange-500 transition-colors disabled:bg-slate-100"

@@ -340,6 +340,15 @@ export async function createPosOrder(
     ...(trimmedNotes !== null ? { notes: trimmedNotes } : {}),
   };
 
+  if (payload.orderType !== 'DINE_IN') {
+    throw new ApiError({
+      message: 'Only Dine-In orders are supported in POS.',
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      category: 'VALIDATION',
+    });
+  }
+
   if (payload.orderType === 'DINE_IN') {
     if (!payload.tableId && !payload.sessionId) {
       throw new ApiError({

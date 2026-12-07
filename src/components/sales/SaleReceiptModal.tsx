@@ -51,37 +51,7 @@ export const SaleReceiptModal: React.FC<SaleReceiptModalProps> = ({
   };
 
   return (
-    <>
-      {/* Scoped Print Styles */}
-      <style>{`
-        @media print {
-          body * {
-            visibility: hidden !important;
-          }
-          #printable-receipt, #printable-receipt * {
-            visibility: visible !important;
-          }
-          #printable-receipt {
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            max-width: 80mm !important;
-            margin: 0 auto !important;
-            padding: 12px !important;
-            background: #ffffff !important;
-            color: #000000 !important;
-            font-family: monospace, sans-serif !important;
-            box-shadow: none !important;
-            border: none !important;
-          }
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
-
-      <Modal
+    <Modal
         isOpen={isOpen}
         onClose={onClose}
         title={`Official Receipt: ${sale.orderNumber}`}
@@ -270,6 +240,5 @@ export const SaleReceiptModal: React.FC<SaleReceiptModalProps> = ({
           </div>
         </div>
       </Modal>
-    </>
   );
 };

@@ -534,7 +534,233 @@ function runDraftTableSwitchTests() {
   assert.strictEqual(filterCatalog(sampleCatalog, catState, searchState).length, 2);
   console.log('   PASSED\n');
 
-  console.log('ALL STEP 7C, 7D, 7E, BUG-03 & BUG-04 TESTS PASSED!');
+  // Dine-In Only POS: Takeaway/Delivery removed, table selection required, draft/restore preserved
+  console.log('DINE-IN ONLY. Takeaway/Delivery removed from POS UI, table required, orderType locked to DINE_IN ...');
+  const usePosOrderSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/hooks/usePosOrder.ts'),
+    'utf8'
+  );
+  const posOrderApiSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/services/posOrderApi.ts'),
+    'utf8'
+  );
+  assert.strictEqual(usePosOrderSource.includes('setOrderType:'), false);
+  assert.strictEqual(usePosOrderSource.includes('const setOrderType'), false);
+  assert.ok(usePosOrderSource.includes("orderType: 'DINE_IN'"));
+  assert.ok(posOrderApiSource.includes("payload.orderType !== 'DINE_IN'"));
+
+  const dineInTicketNoTableHtml = renderToStaticMarkup(
+    React.createElement(TicketPanel, {
+      cart: [DRAFT_ITEM_1],
+      tables: sampleTables,
+      selectedTableId: '',
+      onTableChange: () => {},
+      onSubmitOrder: () => {},
+      onIncreaseQuantity: () => {},
+      onDecreaseQuantity: () => {},
+      onRemoveItem: () => {},
+      onClearCart: () => {},
+    })
+  );
+  assert.strictEqual(dineInTicketNoTableHtml.includes('Takeaway'), false);
+  assert.strictEqual(dineInTicketNoTableHtml.includes('Delivery'), false);
+  assert.ok(dineInTicketNoTableHtml.includes('id="pos-table-select"'));
+  assert.ok(dineInTicketNoTableHtml.includes('Dine-In Order'));
+  assert.ok(dineInTicketNoTableHtml.includes('id="table-validation-alert"'));
+
+  // Scenario A: Empty draft -> switch to DINE_IN on empty table vs occupied table
+  const emptyTakeawayToAvailable = resolveTableOrderLoaded(
+    { activeOrder: null, draftCart: [], orderNote: '', stashedDraft: null, selectedTableId: 'tbl-1' },
+    null
+  );
+  assert.strictEqual(emptyTakeawayToAvailable.activeOrder, null);
+  assert.strictEqual(emptyTakeawayToAvailable.draftCart.length, 0);
+
+  const emptyTakeawayToOccupied = resolveTableOrderLoaded(
+    { activeOrder: null, draftCart: [], orderNote: '', stashedDraft: null, selectedTableId: 'tbl-2' },
+    PERSISTED_TABLE_3_ORDER
+  );
+  assert.strictEqual(emptyTakeawayToOccupied.activeOrder?.id, 'order-t3');
+  assert.strictEqual(emptyTakeawayToOccupied.stashedDraft, null);
+
+  // Scenario B1: Non-empty TAKEAWAY/DELIVERY draft -> switch to DINE_IN on OCCUPIED table
+  // Must load active order, NOT merge draft items, and stash draft cleanly
+  const nonEmptyTakeawayDraft: OrderSwitchState = {
+    activeOrder: null,
+    draftCart: [DRAFT_ITEM_1],
+    orderNote: 'Takeaway note',
+    stashedDraft: null,
+    selectedTableId: 'tbl-2',
+  };
+  const switchedToOccupiedOnOrderType = resolveTableOrderLoaded(
+    nonEmptyTakeawayDraft,
+    PERSISTED_TABLE_3_ORDER
+  );
+  assert.strictEqual(switchedToOccupiedOnOrderType.activeOrder?.id, 'order-t3');
+  assert.strictEqual(switchedToOccupiedOnOrderType.activeOrder?.items.length, 1);
+  assert.strictEqual(switchedToOccupiedOnOrderType.activeOrder?.items[0].productName, 'Beef Lok Lak');
+  assert.strictEqual(switchedToOccupiedOnOrderType.orderNote, 'Table 3 persisted note');
+  assert.strictEqual(switchedToOccupiedOnOrderType.draftCart.length, 0);
+  assert.ok(switchedToOccupiedOnOrderType.stashedDraft);
+  assert.strictEqual(switchedToOccupiedOnOrderType.stashedDraft?.items.length, 1);
+  assert.strictEqual(switchedToOccupiedOnOrderType.stashedDraft?.note, 'Takeaway note');
+
+  // Restoring that stashed draft must NOT retain occupied tbl-2 (BUG-03 + BUG-05)
+  const restoredAfterOrderTypeSwitch = resolveRestoreStashedDraft(
+    { ...switchedToOccupiedOnOrderType, selectedTableId: 'tbl-2' },
+    sampleTables
+  );
+  assert.strictEqual(restoredAfterOrderTypeSwitch.activeOrder, null);
+  assert.strictEqual(restoredAfterOrderTypeSwitch.draftCart.length, 1);
+  assert.strictEqual(restoredAfterOrderTypeSwitch.orderNote, 'Takeaway note');
+  assert.strictEqual(restoredAfterOrderTypeSwitch.selectedTableId, '');
+
+  // Scenario B2: Non-empty TAKEAWAY/DELIVERY draft -> switch to DINE_IN on AVAILABLE table
+  // Preserves draftCart and orderNote cleanly
+  const nonEmptyTakeawayToAvailable = resolveTableOrderLoaded(
+    {
+      activeOrder: null,
+      draftCart: [DRAFT_ITEM_1, DRAFT_ITEM_2],
+      orderNote: 'Pack sauces separately',
+      stashedDraft: null,
+      selectedTableId: 'tbl-1',
+    },
+    null
+  );
+  assert.strictEqual(nonEmptyTakeawayToAvailable.activeOrder, null);
+  assert.strictEqual(nonEmptyTakeawayToAvailable.draftCart.length, 2);
+  assert.strictEqual(nonEmptyTakeawayToAvailable.orderNote, 'Pack sauces separately');
+  console.log('   PASSED\n');
+
+  // BUG-08A: Topbar external search reflected in Active Filters & cleared by Clear Search / Reset All
+  console.log('BUG-08A. External topbar search integrates with Active Filters, Clear Search, and Reset All ...');
+  const updatedPosSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/dashboard/POS.tsx'),
+    'utf8'
+  );
+  const appRoutesSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/routes/AppRoutes.tsx'),
+    'utf8'
+  );
+  assert.ok(appRoutesSource.includes("onClearExternalSearch={() => setSearchQuery('')}"));
+  assert.ok(updatedPosSource.includes('selectedCategory !== \'all\' || Boolean(effectiveSearch)'));
+  assert.ok(updatedPosSource.includes('onClearExternalSearch?.()'));
+
+  // Simulate POS search/filter controller state matching POS.tsx
+  let simLocalSearch = '';
+  let simExternalSearch = '';
+  let simCategory = 'all';
+
+  const getEffectiveSearch = () =>
+    simLocalSearch.trim() ? simLocalSearch : simExternalSearch.trim() ? simExternalSearch : '';
+  const isActiveFiltersVisible = () => simCategory !== 'all' || Boolean(getEffectiveSearch());
+  const simClearSearch = () => {
+    simLocalSearch = '';
+    simExternalSearch = '';
+  };
+  const simResetAll = () => {
+    simLocalSearch = '';
+    simExternalSearch = '';
+    simCategory = 'all';
+  };
+
+  // A & B: External search with localSearch empty -> filters products & shows Active Filters
+  simExternalSearch = 'Latte';
+  assert.strictEqual(getEffectiveSearch(), 'Latte');
+  assert.strictEqual(isActiveFiltersVisible(), true);
+  assert.strictEqual(filterCatalog(sampleCatalog, simCategory, getEffectiveSearch()).length, 1);
+
+  // C & D: Clear Search clears external search while preserving selected category
+  simCategory = 'Drinks';
+  simExternalSearch = 'NoSuchItem';
+  assert.strictEqual(filterCatalog(sampleCatalog, simCategory, getEffectiveSearch()).length, 0);
+  simClearSearch();
+  assert.strictEqual(simExternalSearch, '');
+  assert.strictEqual(getEffectiveSearch(), '');
+  assert.strictEqual(simCategory, 'Drinks');
+  assert.strictEqual(filterCatalog(sampleCatalog, simCategory, getEffectiveSearch()).length, 1);
+
+  // E: Reset All clears external search, local search, and category
+  simExternalSearch = 'Latte';
+  simCategory = 'Drinks';
+  simResetAll();
+  assert.strictEqual(simExternalSearch, '');
+  assert.strictEqual(simLocalSearch, '');
+  assert.strictEqual(simCategory, 'all');
+  assert.strictEqual(isActiveFiltersVisible(), false);
+  assert.strictEqual(filterCatalog(sampleCatalog, simCategory, getEffectiveSearch()).length, 2);
+
+  // F & G: Local search + combined local/external search -> clearing leaves zero stale fallback
+  simExternalSearch = 'Latte';
+  simLocalSearch = 'Amok';
+  assert.strictEqual(getEffectiveSearch(), 'Amok');
+  assert.strictEqual(filterCatalog(sampleCatalog, 'all', getEffectiveSearch())[0].id, 'prod-1');
+  simClearSearch();
+  assert.strictEqual(getEffectiveSearch(), '');
+  assert.strictEqual(simExternalSearch, '');
+  assert.strictEqual(filterCatalog(sampleCatalog, 'all', getEffectiveSearch()).length, 2);
+  console.log('   PASSED\n');
+
+  // BUG-08B: #pos-order-note disabled while saving, cancelled/paid, or pending finalization
+  console.log('BUG-08B. TicketPanel disables #pos-order-note during isSavingNote and locked states ...');
+  const extractOrderNoteInputTag = (html: string): string => {
+    const match = html.match(/<input[^>]*id="pos-order-note"[^>]*>/);
+    assert.ok(match, 'Expected #pos-order-note input in TicketPanel markup');
+    return match[0];
+  };
+
+  const baseNoteProps = {
+    cart: [DRAFT_ITEM_1],
+    tables: sampleTables,
+    orderType: 'DINE_IN' as const,
+    selectedTableId: 'tbl-1',
+    isExistingOrder: true,
+    orderNumber: '#1100',
+    orderStatus: 'Pending' as const,
+    paymentStatus: 'UNPAID',
+    orderNote: 'Less spicy',
+    hasUnsavedNoteChanges: true,
+    onSaveOrderNote: () => {},
+    onOrderNoteChange: () => {},
+    onIncreaseQuantity: () => {},
+    onDecreaseQuantity: () => {},
+    onRemoveItem: () => {},
+    onClearCart: () => {},
+  };
+
+  // 1. Saving note -> input disabled & Save Note button shows Saving...
+  const savingNoteHtml = renderToStaticMarkup(
+    React.createElement(TicketPanel, { ...baseNoteProps, isSavingNote: true })
+  );
+  assert.ok(extractOrderNoteInputTag(savingNoteHtml).includes('disabled=""'));
+  assert.ok(savingNoteHtml.includes('Saving...'));
+
+  // 2. Cancelled / Paid orders -> input disabled
+  const cancelledHtml = renderToStaticMarkup(
+    React.createElement(TicketPanel, { ...baseNoteProps, orderStatus: 'Cancelled' })
+  );
+  assert.ok(extractOrderNoteInputTag(cancelledHtml).includes('disabled=""'));
+
+  const paidHtml = renderToStaticMarkup(
+    React.createElement(TicketPanel, { ...baseNoteProps, paymentStatus: 'PAID' })
+  );
+  assert.ok(extractOrderNoteInputTag(paidHtml).includes('disabled=""'));
+
+  // 3. Pending finalization -> input disabled
+  const pendingFinHtml = renderToStaticMarkup(
+    React.createElement(TicketPanel, { ...baseNoteProps, hasPendingFinalization: true })
+  );
+  assert.ok(extractOrderNoteInputTag(pendingFinHtml).includes('disabled=""'));
+
+  // 4 & 5. Normal editable order -> input enabled & Save Note button rendered enabled
+  const editableHtml = renderToStaticMarkup(
+    React.createElement(TicketPanel, { ...baseNoteProps, isSavingNote: false })
+  );
+  assert.strictEqual(extractOrderNoteInputTag(editableHtml).includes('disabled=""'), false);
+  assert.ok(editableHtml.includes('Save Note'));
+  console.log('   PASSED\n');
+
+  console.log('ALL STEP 7C, 7D, 7E, BUG-03, BUG-04, BUG-05, BUG-08A & BUG-08B TESTS PASSED!');
 }
 
 runDraftTableSwitchTests();

@@ -28,6 +28,7 @@ export interface POSProps {
   categories?: Category[];
   tables?: Table[];
   searchQuery?: string;
+  onClearExternalSearch?: () => void;
   orders?: Order[];
   onSelectProduct?: (product: Product) => void;
   onOrderChange?: (draft: OrderDraft) => void;
@@ -37,6 +38,7 @@ export interface POSProps {
 
 export default function POS({
   searchQuery: externalSearch = '',
+  onClearExternalSearch,
   orders = [],
   onSelectProduct,
   onPaymentComplete,
@@ -85,7 +87,6 @@ export default function POS({
     stashedDraftCount,
     sessionOrderCount,
     sessionTotalAmount,
-    setOrderType,
     selectTable,
     setOrderNote,
     addProduct,
@@ -151,11 +152,8 @@ export default function POS({
 
     return {
       orderNumber: finalOrderNum,
-      tableId: orderType === 'DINE_IN' ? selectedTableId : undefined,
-      tableName:
-        orderType === 'DINE_IN'
-          ? activeOrder?.session?.table?.name || table?.name || ''
-          : uiOrderType,
+      tableId: selectedTableId || undefined,
+      tableName: activeOrder?.session?.table?.name || table?.name || '',
       orderType: uiOrderType,
       note: orderNote,
       status: orderStatus,
@@ -179,7 +177,12 @@ export default function POS({
     uiOrderType,
   ]);
 
-  const activeSearch = (localSearch || externalSearch).trim().toLowerCase();
+  const effectiveSearch = localSearch.trim()
+    ? localSearch
+    : externalSearch.trim()
+      ? externalSearch
+      : '';
+  const activeSearch = effectiveSearch.trim().toLowerCase();
 
   const categoryTabs = useMemo(() => {
     if (categories && categories.length > 0) {
@@ -286,10 +289,12 @@ export default function POS({
 
   const handleClearSearch = () => {
     setLocalSearch('');
+    onClearExternalSearch?.();
   };
 
   const handleResetAllFilters = () => {
     setLocalSearch('');
+    onClearExternalSearch?.();
     setSelectedCategory('all');
   };
 
@@ -387,7 +392,7 @@ export default function POS({
         </div>
 
         {/* Active Filter Tags Indicator */}
-        {(selectedCategory !== 'all' || localSearch) && (
+        {(selectedCategory !== 'all' || Boolean(effectiveSearch)) && (
           <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
               Active Filters:
@@ -404,9 +409,9 @@ export default function POS({
                 </button>
               </span>
             )}
-            {localSearch && (
+            {effectiveSearch && (
               <span className="bg-slate-100 text-slate-700 text-[10px] font-bold px-2 py-0.5 rounded-md border border-slate-200 flex items-center gap-1">
-                Search: "{localSearch}"
+                Search: "{effectiveSearch}"
                 <button
                   type="button"
                   onClick={handleClearSearch}
@@ -484,7 +489,6 @@ export default function POS({
           sessionTotalAmount={sessionTotalAmount}
           hasPendingFinalization={hasPendingFinalization}
           pendingTransactionNumber={checkout.transaction?.transactionNumber}
-          onOrderTypeChange={setOrderType}
           onTableChange={selectTable}
           onOrderNoteChange={setOrderNote}
           onSaveOrderNote={() => void saveOrderNote()}

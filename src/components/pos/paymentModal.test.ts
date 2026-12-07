@@ -16,6 +16,7 @@ import {
 } from './paymentModalUtils';
 import {
   buildCompletedReceipt,
+  buildSettledPaymentSnapshotFromTransaction,
   UsePosCheckoutResult,
 } from '../../hooks/usePosCheckout';
 import { BackendPosCheckoutTransactionDto } from '../../services/posCheckoutApi';
@@ -495,7 +496,62 @@ function runPaymentModalUxTests() {
   assert.ok(indexCss.includes('#printable-receipt'));
   console.log('   PASSED\n');
 
-  console.log('ALL STEP 7F & 7G RECEIPT AND MODAL UX TESTS PASSED!');
+  console.log('6. Testing BUG-06 completed/paid checkout replay recovery ...');
+  const settledReplayTx: BackendPosCheckoutTransactionDto = {
+    ...SAMPLE_TX,
+    status: 'COMPLETED',
+    paymentStatus: 'PAID',
+    amountPaid: '14.30',
+    completedAt: '2026-11-30T16:30:00.000Z',
+  };
+  const recoveredPayment = buildSettledPaymentSnapshotFromTransaction(settledReplayTx);
+  assert.strictEqual(recoveredPayment.payment.status, 'SUCCESS');
+  assert.strictEqual(recoveredPayment.payment.method, 'CASH');
+  assert.strictEqual(recoveredPayment.payment.currency, 'USD');
+  assert.strictEqual(recoveredPayment.payment.amount, '14.30');
+  assert.strictEqual(recoveredPayment.transaction.remainingBalance, '0.00');
+  assert.strictEqual(recoveredPayment.idempotentReplay, true);
+
+  // Recovered payment snapshot produces a valid receipt and blocks duplicate payment submission
+  const recoveredReceipt = buildCompletedReceipt(settledReplayTx, recoveredPayment, orderWith1Item);
+  assert.strictEqual(recoveredReceipt.transactionId, settledReplayTx.id);
+  assert.strictEqual(recoveredReceipt.amountPaid, 14.3);
+  assert.strictEqual(
+    canSubmitPaymentAction({
+      phase: 'finalizing',
+      isBusy: true,
+      hasTransaction: true,
+      hasRecordedPayment: true,
+      isCashValidForSubmit: true,
+    }),
+    false
+  );
+
+  // Verify usePosCheckout triggers executeFinalize on COMPLETED + PAID replay instead of dead-ending
+  const usePosCheckoutSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/hooks/usePosCheckout.ts'),
+    'utf8'
+  );
+  assert.ok(usePosCheckoutSrc.includes('buildSettledPaymentSnapshotFromTransaction(response.transaction)'));
+  assert.ok(usePosCheckoutSrc.includes('await executeFinalize(settledReplayTx, settledReplayPayment, order)'));
+  console.log('   PASSED\n');
+
+  console.log('7. Testing BUG-07 SaleReceiptModal uses global print CSS without duplicate @media print ...');
+  const saleReceiptModalSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/sales/SaleReceiptModal.tsx'),
+    'utf8'
+  );
+  assert.strictEqual(
+    saleReceiptModalSrc.includes('@media print'),
+    false,
+    'SaleReceiptModal must rely on global src/index.css @media print rules'
+  );
+  assert.ok(saleReceiptModalSrc.includes('id="printable-receipt"'));
+  assert.ok(saleReceiptModalSrc.includes('no-print'));
+  assert.ok(saleReceiptModalSrc.includes('window.print()'));
+  console.log('   PASSED\n');
+
+  console.log('ALL STEP 7F, 7G, BUG-06 & BUG-07 RECEIPT AND MODAL UX TESTS PASSED!');
 }
 
 runPaymentModalUxTests();

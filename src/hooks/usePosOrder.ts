@@ -73,7 +73,6 @@ export interface UsePosOrderResult {
   stashedDraftCount: number;
   sessionOrderCount: number;
   sessionTotalAmount: number | null;
-  setOrderType: (nextType: BackendPosOrderType) => void;
   selectTable: (tableId: string) => void;
   setOrderNote: (note: string) => void;
   addProduct: (product: Product) => Promise<void>;
@@ -379,32 +378,6 @@ export function usePosOrder({
     loadActiveOrderForTable,
   ]);
 
-  const setOrderType = useCallback(
-    (nextType: BackendPosOrderType) => {
-      if (nextType === orderType) {
-        return;
-      }
-
-      setOrderError(null);
-      setOrderFeedback(null);
-      setRetryHandler(null);
-      setOrderTypeState(nextType);
-      draftIdempotencyKeyRef.current = generatePosIdempotencyKey();
-
-      if (activeOrder) {
-        // Switching order type while viewing a persisted order opens a clean draft of the new type.
-        setActiveOrder(null);
-        setDraftCart([]);
-        setOrderNoteState('');
-      }
-
-      if (nextType === 'DINE_IN' && selectedTableId && isUuid(selectedTableId) && draftCart.length === 0) {
-        void loadActiveOrderForTable(selectedTableId);
-      }
-    },
-    [orderType, activeOrder, selectedTableId, draftCart.length, loadActiveOrderForTable, setRetryHandler]
-  );
-
   const selectTable = useCallback(
     (newTableId: string) => {
       const previousTableId = selectedTableIdRef.current;
@@ -705,7 +678,7 @@ export function usePosOrder({
       return null;
     }
 
-    if (orderType === 'DINE_IN' && !isUuid(selectedTableId)) {
+    if (!isUuid(selectedTableId)) {
       setOrderError('Please select a table before submitting a Dine In order.');
       return null;
     }
@@ -720,8 +693,8 @@ export function usePosOrder({
 
     try {
       const { order } = await createPosOrder({
-        orderType,
-        ...(orderType === 'DINE_IN' ? { tableId: selectedTableId } : {}),
+        orderType: 'DINE_IN',
+        tableId: selectedTableId,
         idempotencyKey,
         notes: orderNote.trim() ? orderNote.trim() : null,
         items: draftCart.map((item) => ({
@@ -966,7 +939,6 @@ export function usePosOrder({
     stashedDraftCount: stashedDraft?.items.length ?? 0,
     sessionOrderCount,
     sessionTotalAmount,
-    setOrderType,
     selectTable,
     setOrderNote,
     addProduct,

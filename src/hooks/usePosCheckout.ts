@@ -112,6 +112,59 @@ export function buildCompletedReceipt(
   };
 }
 
+/**
+ * Builds a read-only payment snapshot from an already-settled (COMPLETED + PAID)
+ * checkout transaction returned by an idempotent replay, so finalization recovery
+ * and receipt rendering never trigger a duplicate payment collection.
+ */
+export function buildSettledPaymentSnapshotFromTransaction(
+  tx: BackendPosCheckoutTransactionDto
+): CollectUsdCashPaymentResult {
+  const paidStr = tx.amountPaid || tx.grossAmount;
+  return {
+    payment: {
+      id: `settled-${tx.id}`,
+      transactionId: tx.id,
+      cashierId: tx.cashier?.id ?? null,
+      method: 'CASH',
+      status: 'SUCCESS',
+      currency: 'USD',
+      amount: paidStr,
+      tenderCurrency: 'USD',
+      tenderAmount: paidStr,
+      exchangeRate: '1.000000',
+      cashReceived: paidStr,
+      changeGiven: '0.00',
+      roundingAdjustment: '0.00',
+      idempotencyKey: null,
+      paidAt: tx.completedAt || tx.updatedAt,
+      createdAt: tx.createdAt,
+    },
+    transaction: {
+      id: tx.id,
+      transactionNumber: tx.transactionNumber,
+      sessionId: tx.sessionId,
+      directOrderId: tx.directOrderId,
+      orderType: tx.orderType,
+      currency: tx.currency,
+      subtotal: tx.subtotal,
+      taxAmount: tx.taxAmount,
+      serviceChargeAmount: tx.serviceChargeAmount,
+      discountAmount: tx.discountAmount,
+      grossAmount: tx.grossAmount,
+      amountPaid: tx.amountPaid,
+      writeOffAmount: tx.writeOffAmount,
+      remainingBalance: '0.00',
+      paymentStatus: tx.paymentStatus,
+      status: tx.status,
+      isSplitPayment: tx.isSplitPayment,
+      paymentSummary: tx.paymentSummary,
+      completedAt: tx.completedAt,
+    },
+    idempotentReplay: true,
+  };
+}
+
 export interface UsePosCheckoutOptions {
   onFinalized?: (result: FinalizeCheckoutResult, receipt: PosCompletedReceipt) => Promise<void> | void;
   onCheckoutCancelled?: () => Promise<void> | void;
@@ -221,49 +274,63 @@ export function usePosCheckout({
     [onFinalized]
   );
 
-  const executeCreateCheckout = useCallback(async (order: BackendPosOrderDto) => {
-    if (inFlightRef.current) {
-      return;
-    }
-
-    inFlightRef.current = true;
-    setPhase('creating_checkout');
-    setError(null);
-
-    try {
-      const response =
-        order.orderType === 'DINE_IN'
-          ? await createDineInCheckout({
-              sessionId: order.sessionId || '',
-              idempotencyKey: checkoutKeyRef.current,
-              notes: order.notes,
-            })
-          : await createDirectOrderCheckout({
-              orderId: order.id,
-              idempotencyKey: checkoutKeyRef.current,
-              notes: order.notes,
-            });
-
-      if (!isMountedRef.current) {
+  const executeCreateCheckout = useCallback(
+    async (order: BackendPosOrderDto) => {
+      if (inFlightRef.current) {
         return;
       }
 
-      setTransaction(response.transaction);
-      if (response.transaction.status === 'COMPLETED' && response.transaction.paymentStatus === 'PAID') {
-        // Idempotent replay of an already settled checkout can finalize safely without re-charging.
-        setPhase('finalizing');
-      } else {
-        setPhase('ready_for_payment');
+      inFlightRef.current = true;
+      setPhase('creating_checkout');
+      setError(null);
+
+      let settledReplayTx: BackendPosCheckoutTransactionDto | null = null;
+      let settledReplayPayment: CollectUsdCashPaymentResult | null = null;
+
+      try {
+        const response =
+          order.orderType === 'DINE_IN'
+            ? await createDineInCheckout({
+                sessionId: order.sessionId || '',
+                idempotencyKey: checkoutKeyRef.current,
+                notes: order.notes,
+              })
+            : await createDirectOrderCheckout({
+                orderId: order.id,
+                idempotencyKey: checkoutKeyRef.current,
+                notes: order.notes,
+              });
+
+        if (!isMountedRef.current) {
+          return;
+        }
+
+        setTransaction(response.transaction);
+        if (
+          response.transaction.status === 'COMPLETED' &&
+          response.transaction.paymentStatus === 'PAID'
+        ) {
+          settledReplayTx = response.transaction;
+          settledReplayPayment = buildSettledPaymentSnapshotFromTransaction(response.transaction);
+          setPaymentResult(settledReplayPayment);
+        } else {
+          setPhase('ready_for_payment');
+        }
+      } catch (err: unknown) {
+        if (isMountedRef.current) {
+          setPhase('checkout_error');
+          setError(getErrorMessage(err, 'Failed to create checkout transaction. Please retry.'));
+        }
+      } finally {
+        inFlightRef.current = false;
       }
-    } catch (err: unknown) {
-      if (isMountedRef.current) {
-        setPhase('checkout_error');
-        setError(getErrorMessage(err, 'Failed to create checkout transaction. Please retry.'));
+
+      if (settledReplayTx && settledReplayPayment && isMountedRef.current) {
+        await executeFinalize(settledReplayTx, settledReplayPayment, order);
       }
-    } finally {
-      inFlightRef.current = false;
-    }
-  }, []);
+    },
+    [executeFinalize]
+  );
 
   const startCheckout = useCallback(
     async (order: BackendPosOrderDto) => {

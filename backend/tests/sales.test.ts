@@ -422,8 +422,38 @@ async function runSalesTests() {
       },
     });
 
+    const sessionAlphaActive = await prisma.tableSession.create({
+      data: {
+        restaurantId: restaurantAlpha.id,
+        tableId: tableAlpha5.id,
+        sessionNumber: `SES-ALPHA-${runId}-ACTIVE`,
+        status: 'ACTIVE',
+        openedById: userAlphaManager.id,
+      },
+    });
+
+    const txAlphaActive = await prisma.transaction.create({
+      data: {
+        restaurantId: restaurantAlpha.id,
+        sessionId: sessionAlphaActive.id,
+        cashierId: userAlphaManager.id,
+        transactionNumber: 'TX-ALPHA-ACTIVE',
+        tableName: 'Table 04',
+        orderType: 'DINE_IN',
+        currency: 'USD',
+        subtotal: '18.00',
+        grossAmount: '18.00',
+        amountPaid: '0.00',
+        paymentStatus: 'UNPAID',
+        status: 'ACTIVE',
+        paymentSummary: 'Pending Checkout',
+        itemSummary: '1x Green Curry',
+        createdAt: tNew,
+      },
+    });
+
     // -----------------------------------------------------------------------
-    // 1. Valid GET /api/sales
+    // 1. Valid GET /api/sales (BUG-08C: default returns COMPLETED only)
     // -----------------------------------------------------------------------
     console.log('1. Testing valid GET /api/sales ...');
     const listRes = await request(app)
@@ -432,13 +462,18 @@ async function runSalesTests() {
       .expect(200);
 
     assert.strictEqual(listRes.body.success, true);
-    assert.strictEqual(listRes.body.data.sales.length, 4);
-    assert.strictEqual(listRes.body.data.pagination.total, 4);
+    assert.strictEqual(listRes.body.data.sales.length, 3);
+    assert.strictEqual(listRes.body.data.pagination.total, 3);
     assert.strictEqual(listRes.body.data.pagination.page, 1);
     assert.strictEqual(listRes.body.data.pagination.limit, 20);
-    assert.strictEqual(listRes.body.data.pagination.totalPages, 1);
+    assert.strictEqual(listRes.body.data.pagination.totalPages, 2 - 1);
     assert.strictEqual(listRes.body.data.pagination.hasNextPage, false);
     assert.strictEqual(listRes.body.data.pagination.hasPreviousPage, false);
+    assert.ok(listRes.body.data.sales.every((s: { status: string }) => s.status === 'COMPLETED'));
+    assert.strictEqual(
+      listRes.body.data.sales.some((s: { id: string }) => s.id === txAlphaTieB.id || s.id === txAlphaActive.id),
+      false
+    );
     // Verify string decimal money formatting & no internal fields
     assert.strictEqual(listRes.body.data.sales[0].grossAmount, '40.00');
     assert.strictEqual(listRes.body.data.sales[0].restaurantId, undefined);
@@ -475,24 +510,23 @@ async function runSalesTests() {
       .expect(200);
 
     assert.strictEqual(page1Res.body.data.sales.length, 2);
-    assert.strictEqual(page1Res.body.data.pagination.total, 4);
+    assert.strictEqual(page1Res.body.data.pagination.total, 3);
     assert.strictEqual(page1Res.body.data.pagination.totalPages, 2);
     assert.strictEqual(page1Res.body.data.pagination.hasNextPage, true);
     assert.strictEqual(page1Res.body.data.pagination.hasPreviousPage, false);
-    // tNew first, then tie-breaker id DESC (txAlphaTieB > txAlphaTieA)
+    // tNew first, then tSame (COMPLETED only: txAlpha4 -> txAlphaTieA -> txAlpha1)
     assert.strictEqual(page1Res.body.data.sales[0].id, txAlpha4.id);
-    assert.strictEqual(page1Res.body.data.sales[1].id, txAlphaTieB.id);
+    assert.strictEqual(page1Res.body.data.sales[1].id, txAlphaTieA.id);
 
     const page2Res = await request(app)
       .get('/api/sales?page=2&limit=2')
       .set('Authorization', `Bearer ${tokenAlpha}`)
       .expect(200);
 
-    assert.strictEqual(page2Res.body.data.sales.length, 2);
+    assert.strictEqual(page2Res.body.data.sales.length, 1);
     assert.strictEqual(page2Res.body.data.pagination.hasNextPage, false);
     assert.strictEqual(page2Res.body.data.pagination.hasPreviousPage, true);
-    assert.strictEqual(page2Res.body.data.sales[0].id, txAlphaTieA.id);
-    assert.strictEqual(page2Res.body.data.sales[1].id, txAlpha1.id);
+    assert.strictEqual(page2Res.body.data.sales[0].id, txAlpha1.id);
     console.log('✓ 3 & 15. Pagination and deterministic ordering passed.');
 
     // -----------------------------------------------------------------------
@@ -522,7 +556,8 @@ async function runSalesTests() {
       .get('/api/sales?startDate=2026-11-19&endDate=2026-11-21')
       .set('Authorization', `Bearer ${tokenAlpha}`)
       .expect(200);
-    assert.strictEqual(dateRes.body.data.sales.length, 2);
+    assert.strictEqual(dateRes.body.data.sales.length, 1);
+    assert.strictEqual(dateRes.body.data.sales[0].id, txAlphaTieA.id);
     console.log('✓ 5. Date filtering passed.');
 
     // -----------------------------------------------------------------------
@@ -554,6 +589,13 @@ async function runSalesTests() {
       .set('Authorization', `Bearer ${tokenAlpha}`)
       .expect(200);
     assert.strictEqual(paidRes.body.data.sales.length, 3);
+
+    const activeRes = await request(app)
+      .get('/api/sales?status=ACTIVE')
+      .set('Authorization', `Bearer ${tokenAlpha}`)
+      .expect(200);
+    assert.strictEqual(activeRes.body.data.sales.length, 1);
+    assert.strictEqual(activeRes.body.data.sales[0].id, txAlphaActive.id);
     console.log('✓ 7. Status filtering passed.');
 
     // -----------------------------------------------------------------------
@@ -580,9 +622,12 @@ async function runSalesTests() {
     assert.strictEqual(saleDetail.payments[0].cashReceived, '25.00');
     assert.strictEqual(saleDetail.payments[0].changeGiven, '2.00');
     assert.strictEqual(saleDetail.items.length, 2);
-    assert.strictEqual(saleDetail.items[0].productName, 'Lok Lak Beef');
-    assert.strictEqual(saleDetail.items[0].unitPrice, '8.00');
-    assert.strictEqual(saleDetail.items[0].lineTotal, '16.00');
+    const lokLakItem = saleDetail.items.find(
+      (i: { productName: string }) => i.productName === 'Lok Lak Beef'
+    );
+    assert.ok(lokLakItem, 'Expected Lok Lak Beef item in sale detail');
+    assert.strictEqual(lokLakItem.unitPrice, '8.00');
+    assert.strictEqual(lokLakItem.lineTotal, '16.00');
     assert.strictEqual(saleDetail.restaurantId, undefined);
     console.log('✓ 8. GET /api/sales/:id passed.');
 
